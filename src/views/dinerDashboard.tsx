@@ -15,10 +15,11 @@ interface Props {
 export default function DinerDashboard(props: Props) {
   const user = props.user || ({} as User);
   const [orders, setOrders] = React.useState<Order[]>([]);
+  const [updateError, setUpdateError] = React.useState(false);
 
-  const nameRef = React.useRef<HTMLInputElement>(null);
-  const emailRef = React.useRef<HTMLInputElement>(null);
-  const passwordRef = React.useRef<HTMLInputElement>(null);
+  const [editName, setEditName] = React.useState("");
+  const [editEmail, setEditEmail] = React.useState("");
+  const [editPassword, setEditPassword] = React.useState("");
 
   React.useEffect(() => {
     (async () => {
@@ -37,18 +38,34 @@ export default function DinerDashboard(props: Props) {
     return role.role;
   }
 
+  function openEditUser() {
+    setEditName(user.name ?? "");
+    setEditEmail(user.email ?? "");
+    setEditPassword("");
+    setUpdateError(false);
+    HSOverlay.open(document.getElementById("hs-jwt-modal")!);
+  }
+
   async function updateUser() {
-    let updatedUser: User = {
+    setUpdateError(false);
+    const updatedUser: User = {
       id: user.id,
-      name: nameRef.current?.value,
-      email: emailRef.current?.value,
-      password: passwordRef.current?.value || undefined,
+      name: editName,
+      email: editEmail,
+      password: editPassword || undefined,
       roles: user.roles,
     };
 
-    await pizzaService.updateUser(updatedUser);
+    let savedUser: User;
+    try {
+      savedUser = await pizzaService.updateUser(updatedUser);
+    } catch {
+      setUpdateError(true);
+      return;
+    }
 
-    props.setUser(updatedUser);
+    props.setUser(savedUser);
+    setEditPassword("");
     setTimeout(() => {
       HSOverlay.close(document.getElementById("hs-jwt-modal")!);
     }, 100);
@@ -66,9 +83,7 @@ export default function DinerDashboard(props: Props) {
           <Button
             title="Edit"
             className="w-16 p-0"
-            onPress={() =>
-              HSOverlay.open(document.getElementById("hs-jwt-modal")!)
-            }
+            onPress={openEditUser}
           />
         </div>
 
@@ -172,11 +187,17 @@ export default function DinerDashboard(props: Props) {
                 type="button"
                 className="flex justify-center items-center size-7 text-sm font-semibold rounded-full border border-transparent text-gray-800 hover:bg-gray-100 disabled:opacity-50 disabled:pointer-events-none"
                 data-hs-overlay="#hs-jwt-modal"
+                aria-label="Close edit user"
               >
                 <CloseIcon className="" />
               </button>
             </div>
             <div className="p-4 overflow-y-scroll max-h-52">
+              {updateError && (
+                <p role="alert" className="text-sm text-red-700">
+                  Could not save your changes. Please try again.
+                </p>
+              )}
               <div className="my-4 text-lg text-start grid grid-cols-5 gap-2 items-center">
                 <label htmlFor="edit-name" className="font-semibold">
                   name:
@@ -185,23 +206,24 @@ export default function DinerDashboard(props: Props) {
                   id="edit-name"
                   type="text"
                   className="col-span-4 border border-gray-300 rounded-md p-1"
-                  defaultValue={user.name}
-                  ref={nameRef}
+                  value={editName}
+                  onChange={(event) => setEditName(event.target.value)}
                 />
-                <div className="font-semibold">email:</div>
+                <label htmlFor="edit-email" className="font-semibold">email:</label>
                 <input
+                  id="edit-email"
                   type="email"
                   className="col-span-4 border border-gray-300 rounded-md p-1"
-                  defaultValue={user.email}
-                  ref={emailRef}
+                  value={editEmail}
+                  onChange={(event) => setEditEmail(event.target.value)}
                 />
-                <div className="font-semibold">password:</div>
+                <label htmlFor="password" className="font-semibold">password:</label>
                 <input
                   id="password"
                   type="password"
                   className="col-span-4 border border-gray-300 rounded-md p-1"
-                  defaultValue=""
-                  ref={passwordRef}
+                  value={editPassword}
+                  onChange={(event) => setEditPassword(event.target.value)}
                 />
               </div>
             </div>

@@ -1,11 +1,11 @@
 import { test, expect } from "playwright-test-coverage";
 import type { Page } from "@playwright/test";
 
-async function mockDinerAccount(page: Page) {
-  const account = { name: "", email: "", password: "" };
+async function mockDinerAccount(page: Page, { failFirstUpdate = false } = {}) {
+  const account = { id: 2, name: "", email: "", password: "" };
   const roles = [{ role: "diner" }];
   const session = () => ({
-    user: { id: 2, name: account.name, email: account.email, roles },
+    user: { id: account.id, name: account.name, email: account.email, roles },
     token: "diner-token",
   });
 
@@ -26,8 +26,14 @@ async function mockDinerAccount(page: Page) {
     await route.fulfill({ json: session() });
   });
 
-  await page.route("*/**/api/user/2", async (route) => {
+  await page.route(/\/api\/user\/\d+$/, async (route) => {
     expect(route.request().method()).toBe("PUT");
+    expect(new URL(route.request().url()).pathname).toBe(`/api/user/${account.id}`);
+    if (failFirstUpdate) {
+      failFirstUpdate = false;
+      await route.fulfill({ status: 500, json: { message: "Could not update user" } });
+      return;
+    }
     const { name, email, password } = route.request().postDataJSON();
     Object.assign(account, { name, email, password: password ?? account.password });
     await route.fulfill({ json: session() });
@@ -39,7 +45,7 @@ async function mockDinerAccount(page: Page) {
 }
 
 test("updateUser", async ({ page }) => {
-  await mockDinerAccount(page);
+  await mockDinerAccount(page, { failFirstUpdate: true });
   const email = `user${Math.floor(Math.random() * 10000)}@jwt.com`;
   await page.goto("/");
   await page.getByRole("link", { name: "Register" }).click();
@@ -51,8 +57,15 @@ test("updateUser", async ({ page }) => {
   await page.getByRole("link", { name: "pd" }).click();
 
   await page.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("textbox").first().fill("pizza dinerx");
-  await page.getByRole("button", { name: "Update" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit user" });
+  const name = dialog.getByRole("textbox", { name: "name:" });
+  const update = dialog.getByRole("button", { name: "Update" });
+  await name.fill("pizza dinerx");
+  await update.click();
+  await expect(dialog.getByRole("alert")).toContainText("Could not save your changes");
+  await expect(name).toHaveValue("pizza dinerx");
+  await expect(page.getByRole("main")).not.toContainText("pizza dinerx");
+  await update.click();
 
   await page.waitForSelector('[role="dialog"].hidden', { state: "attached" });
 
@@ -88,6 +101,13 @@ test("updateUserCredentials", async ({ page }) => {
   await dialog.locator('input[type="email"]').fill(updatedEmail);
   await dialog.locator('input[type="password"]').fill("new-diner-password");
   await dialog.getByRole("button", { name: "Update" }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(dialog.locator('input[type="email"]')).toHaveValue(updatedEmail);
+  await expect(dialog.locator('input[type="password"]')).toHaveValue("");
+  await expect(dialog).toHaveClass(/\bopened\b/);
+  await dialog.getByRole("button", { name: "Close edit user" }).click();
   await expect(dialog).toBeHidden();
 
   await page.getByRole("link", { name: "Logout" }).click();
@@ -222,8 +242,19 @@ test("list users on the admin dashboard", async ({ page }) => {
   await submitFilter.click();
   await expect(diner).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
-  await diner.getByRole("button", { name: "Delete Pizza Diner" }).click();
+  const deleteDiner = diner.getByRole("button", { name: "Delete Pizza Diner" });
+  const confirmation = page.getByRole("dialog", { name: "Delete user?" });
+  await deleteDiner.click();
+  await expect(confirmation).toContainText("Pizza Diner");
+  await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(diner).toBeVisible();
+  expect(dinerDeleted).toBe(false);
+
+  await deleteDiner.click();
+  await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(confirmation).toBeHidden();
   await expect(users.getByRole("cell", { name: "Pizza Franchisee", exact: true })).toBeVisible();
   await expect(diner).toHaveCount(0);
 });

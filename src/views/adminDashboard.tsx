@@ -3,6 +3,7 @@ import View from './view';
 import { useNavigate } from 'react-router-dom';
 import NotFound from './notFound';
 import Button from '../components/button';
+import ConfirmDialog from '../components/confirmDialog';
 import { pizzaService } from '../service/service';
 import { Franchise, FranchiseList, Role, Store, User, UserList } from '../service/pizzaService';
 import { TrashIcon } from '../icons';
@@ -25,6 +26,7 @@ export default function AdminDashboard(props: Props) {
   const [usersRevision, setUsersRevision] = React.useState(0);
   const [deletingUser, setDeletingUser] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState(false);
+  const [userToDelete, setUserToDelete] = React.useState<User | null>(null);
 
   React.useEffect(() => {
     if (!isAdmin) return;
@@ -70,8 +72,7 @@ export default function AdminDashboard(props: Props) {
   }
 
   async function deleteUser(user: User) {
-    if (!window.confirm(`Delete ${user.name || user.email}?`)) return;
-
+    setUserToDelete(null);
     setDeletingUser(true);
     setDeleteError(false);
     try {
@@ -202,7 +203,7 @@ export default function AdminDashboard(props: Props) {
                         aria-label={`Delete ${user.name || user.email}`}
                         className="inline-flex items-center gap-2 rounded-lg border border-orange-800 px-2 py-1 text-orange-800 hover:bg-orange-100 disabled:opacity-50"
                         disabled={usersLoading || deletingUser}
-                        onClick={() => deleteUser(user)}
+                        onClick={() => setUserToDelete(user)}
                       >
                         <TrashIcon />
                         Delete
@@ -228,6 +229,15 @@ export default function AdminDashboard(props: Props) {
             />
           </div>
         </section>
+        {userToDelete && (
+          <ConfirmDialog
+            title="Delete user?"
+            message={`Delete the account for ${userToDelete.name || userToDelete.email}? This action cannot be undone.`}
+            confirmLabel="Delete"
+            onCancel={() => setUserToDelete(null)}
+            onConfirm={() => deleteUser(userToDelete)}
+          />
+        )}
       </View>
     );
   }
