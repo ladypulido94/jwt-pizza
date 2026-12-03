@@ -1,6 +1,45 @@
 import { test, expect } from "playwright-test-coverage";
+import type { Page } from "@playwright/test";
+
+async function mockDinerAccount(page: Page) {
+  const account = { name: "", email: "", password: "" };
+  const roles = [{ role: "diner" }];
+  const session = () => ({
+    user: { id: 2, name: account.name, email: account.email, roles },
+    token: "diner-token",
+  });
+
+  await page.route("*/**/api/auth", async (route) => {
+    const method = route.request().method();
+    if (method === "DELETE") {
+      await route.fulfill({ json: {} });
+      return;
+    }
+
+    const { name, email, password } = route.request().postDataJSON();
+    if (method === "POST") {
+      Object.assign(account, { name, email, password });
+    } else if (email !== account.email || password !== account.password) {
+      await route.fulfill({ status: 401, json: { message: "Invalid credentials" } });
+      return;
+    }
+    await route.fulfill({ json: session() });
+  });
+
+  await page.route("*/**/api/user/2", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    const { name, email, password } = route.request().postDataJSON();
+    Object.assign(account, { name, email, password: password ?? account.password });
+    await route.fulfill({ json: session() });
+  });
+
+  await page.route("*/**/api/order", (route) =>
+    route.fulfill({ json: { orders: [] } }),
+  );
+}
 
 test("updateUser", async ({ page }) => {
+  await mockDinerAccount(page);
   const email = `user${Math.floor(Math.random() * 10000)}@jwt.com`;
   await page.goto("/");
   await page.getByRole("link", { name: "Register" }).click();
@@ -32,6 +71,7 @@ test("updateUser", async ({ page }) => {
 });
 
 test("updateUserCredentials", async ({ page }) => {
+  await mockDinerAccount(page);
   const email = `user${Date.now()}@jwt.com`;
   const updatedEmail = `updated-${email}`;
 
