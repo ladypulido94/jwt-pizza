@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import NotFound from './notFound';
 import Button from '../components/button';
 import { pizzaService } from '../service/service';
-import { Franchise, FranchiseList, Role, Store, User } from '../service/pizzaService';
+import { Franchise, FranchiseList, Role, Store, User, UserList } from '../service/pizzaService';
 import { TrashIcon } from '../icons';
 
 interface Props {
@@ -16,6 +16,28 @@ export default function AdminDashboard(props: Props) {
   const [franchiseList, setFranchiseList] = React.useState<FranchiseList>({ franchises: [], more: false });
   const [franchisePage, setFranchisePage] = React.useState(0);
   const filterFranchiseRef = React.useRef<HTMLInputElement>(null);
+  const isAdmin = Role.isRole(props.user, Role.Admin);
+  const [userList, setUserList] = React.useState<UserList>({ users: [], more: false });
+  const [userPage, setUserPage] = React.useState(1);
+  const [userNameFilter, setUserNameFilter] = React.useState('*');
+  const [usersLoading, setUsersLoading] = React.useState(false);
+  const [usersError, setUsersError] = React.useState(false);
+  const [usersRevision, setUsersRevision] = React.useState(0);
+  const [deletingUser, setDeletingUser] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isAdmin) return;
+
+    let active = true;
+    setUsersLoading(true);
+    setUsersError(false);
+    pizzaService.listUsers(userPage, 10, userNameFilter)
+      .then((result) => { if (active) setUserList(result); })
+      .catch(() => { if (active) setUsersError(true); })
+      .finally(() => { if (active) setUsersLoading(false); });
+    return () => { active = false; };
+  }, [isAdmin, userPage, userNameFilter, usersRevision]);
 
   React.useEffect(() => {
     (async () => {
@@ -39,18 +61,45 @@ export default function AdminDashboard(props: Props) {
     setFranchiseList(await pizzaService.getFranchises(franchisePage, 10, `*${filterFranchiseRef.current?.value}*`));
   }
 
+  function filterUsers(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (deletingUser) return;
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+    setUserNameFilter(name ? `*${name}*` : '*');
+    setUserPage(1);
+  }
+
+  async function deleteUser(user: User) {
+    if (!window.confirm(`Delete ${user.name || user.email}?`)) return;
+
+    setDeletingUser(true);
+    setDeleteError(false);
+    try {
+      await pizzaService.deleteUser(user.id);
+      if (userList.users.length === 1 && !userList.more && userPage > 1) {
+        setUserPage(userPage - 1);
+      } else {
+        setUsersRevision((revision) => revision + 1);
+      }
+    } catch {
+      setDeleteError(true);
+    } finally {
+      setDeletingUser(false);
+    }
+  }
+
   let response = <NotFound />;
-  if (Role.isRole(props.user, Role.Admin)) {
+  if (isAdmin) {
     response = (
       <View title="Mama Ricci's kitchen">
         <div className="text-start py-8 px-4 sm:px-6 lg:px-8">
-          <h3 className="text-neutral-100 text-xl">Franchises</h3>
+          <h3 id="admin-franchises-heading" className="text-neutral-100 text-xl">Franchises</h3>
           <div className="bg-neutral-100 overflow-clip my-4">
             <div className="flex flex-col">
               <div className="-m-1.5 overflow-x-auto">
                 <div className="p-1.5 min-w-full inline-block align-middle">
                   <div className="overflow-hidden">
-                    <table className="min-w-full divide-y divide-gray-200">
+                    <table aria-labelledby="admin-franchises-heading" className="min-w-full divide-y divide-gray-200">
                       <thead className="uppercase text-neutral-100 bg-slate-400 border-b-2 border-gray-500">
                         <tr>
                           {['Franchise', 'Franchisee', 'Store', 'Revenue', 'Action'].map((header) => (
@@ -123,6 +172,62 @@ export default function AdminDashboard(props: Props) {
         <div>
           <Button className="w-36 text-xs sm:text-sm sm:w-64" title="Add Franchise" onPress={createFranchise} />
         </div>
+        <section className="px-4 py-8 text-start sm:px-6 lg:px-8">
+          <h3 id="admin-users-heading" className="text-xl text-neutral-100">Users</h3>
+          <form className="mt-3 flex flex-wrap gap-2" onSubmit={filterUsers}>
+            <label htmlFor="filter-users" className="sr-only">Filter users by name</label>
+            <input id="filter-users" name="name" type="text" placeholder="Filter users by name" className="rounded-lg border border-gray-300 px-2 py-1 text-sm" />
+            <button type="submit" disabled={deletingUser} className="rounded-lg bg-orange-800 px-3 py-1 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">Filter users</button>
+          </form>
+          {usersError && <p role="alert" className="text-neutral-100">Could not load users.</p>}
+          {deleteError && <p role="alert" className="text-neutral-100">Could not delete the user.</p>}
+          <div className="my-4 overflow-x-auto bg-neutral-100">
+            <table aria-labelledby="admin-users-heading" className="min-w-full divide-y divide-gray-200">
+              <thead className="border-b-2 border-gray-500 bg-slate-400 text-neutral-100">
+                <tr>
+                  {['Name', 'Email', 'Role', 'Action'].map((heading) => (
+                    <th key={heading} scope="col" className="px-4 py-2 text-start text-sm font-medium">{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 text-sm text-gray-800">
+                {userList.users.map((user) => (
+                  <tr key={user.id}>
+                    <td className="px-4 py-2">{user.name}</td>
+                    <td className="px-4 py-2">{user.email}</td>
+                    <td className="px-4 py-2">{user.roles?.map(({ role }) => role).join(', ')}</td>
+                    <td className="px-4 py-2">
+                      <button
+                        type="button"
+                        aria-label={`Delete ${user.name || user.email}`}
+                        className="inline-flex items-center gap-2 rounded-lg border border-orange-800 px-2 py-1 text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+                        disabled={usersLoading || deletingUser}
+                        onClick={() => deleteUser(user)}
+                      >
+                        <TrashIcon />
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              title="Previous users"
+              className="disabled:opacity-50"
+              disabled={usersLoading || deletingUser || userPage === 1}
+              onPress={() => setUserPage(userPage - 1)}
+            />
+            <Button
+              title="Next users"
+              className="disabled:opacity-50"
+              disabled={usersLoading || deletingUser || usersError || !userList.more}
+              onPress={() => setUserPage(userPage + 1)}
+            />
+          </div>
+        </section>
       </View>
     );
   }

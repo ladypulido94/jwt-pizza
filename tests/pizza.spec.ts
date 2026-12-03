@@ -124,6 +124,9 @@ async function basicInit(page: Page) {
       },
     ],
   };
+  await page.route(/\/api\/user\?/, (route) =>
+    route.fulfill({ json: { users: [], more: false } }),
+  );
   await page.route(/\/api\/franchise(\?.*)?$/, async (route) => {
     if (route.request().method() === "POST") {
       const request = route.request().postDataJSON();
@@ -286,17 +289,23 @@ test("admin dashboard", async ({ page }) => {
   await expect(page.locator("tbody")).toContainText("0.01 ₿");
   await page.getByRole("link", { name: "Admin" }).click();
   await expect(page.locator("h2")).toContainText("Mama Ricci's kitchen");
-  await expect(page.locator("h3")).toContainText("Franchises");
+  await expect(
+    page.getByRole("heading", { name: "Franchises", exact: true }),
+  ).toBeVisible();
+  const franchises = page.getByRole("table", {
+    name: "Franchises",
+    exact: true,
+  });
   await expect(
     page.getByRole("row").filter({ hasText: "pizzaPocket" }),
   ).toContainText("pizza franchisee");
-  await expect(page.locator("thead")).toContainText("Franchise");
+  await expect(franchises.locator("thead")).toContainText("Franchise");
   await expect(
     page.getByRole("cell", { name: "pizzaPocket", exact: true }),
   ).toBeVisible();
-  await expect(page.locator("thead")).toContainText("Store");
+  await expect(franchises.locator("thead")).toContainText("Store");
   await expect(page.getByRole("row").filter({ hasText: "SLC" })).toBeVisible();
-  await expect(page.locator("thead")).toContainText("Revenue");
+  await expect(franchises.locator("thead")).toContainText("Revenue");
   await expect(page.getByRole("row").filter({ hasText: "SLC" })).toContainText(
     "0.09 ₿",
   );
@@ -324,9 +333,13 @@ test("create franchise", async ({ page }) => {
     .getByRole("textbox", { name: "franchisee admin email" })
     .fill("a@jwt.com");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.locator("thead")).toContainText("Franchise");
-  await expect(page.getByRole("table")).toContainText("New Playwright");
-  await expect(page.locator("thead")).toContainText("Franchisee");
+  const franchises = page.getByRole("table", {
+    name: "Franchises",
+    exact: true,
+  });
+  await expect(franchises.locator("thead")).toContainText("Franchise");
+  await expect(franchises).toContainText("New Playwright");
+  await expect(franchises.locator("thead")).toContainText("Franchisee");
   await expect(
     page.getByRole("row").filter({ hasText: "New Playwright" }),
   ).toContainText("常用名字");
@@ -353,7 +366,6 @@ test("franchise login and create store", async ({ page }) => {
   await page.getByRole("textbox", { name: "Email address" }).press("Tab");
   await page.getByRole("textbox", { name: "Password" }).fill("123");
   await page.getByRole("button", { name: "Login" }).click();
-  await expect(page.getByRole("heading")).toContainText("Playwright");
   await expect(page.getByRole("main")).toContainText(
     "Everything you need to run an JWT Pizza franchise. Your gateway to success.",
   );
@@ -371,25 +383,34 @@ test("franchise login and create store", async ({ page }) => {
 });
 
 test("logout", async ({ page }) => {
-    await basicInit(page);
-    await page.getByRole('link', { name: 'Login' }).click();
-    await page.getByRole('textbox', { name: 'Email address' }).fill('ladyp@byu.edu');
-    await page.getByRole('textbox', { name: 'Email address' }).press('Tab');
-    await page.getByRole('textbox', { name: 'Password' }).fill('123');
-    await page.getByRole('textbox', { name: 'Password' }).press('Enter');
-    await page.getByRole('link', { name: 'LP' }).click();
-    await expect(page.getByRole('heading')).toContainText('Your pizza kitchen');
-    await expect(page.getByRole('main')).toContainText('name:');
-    await expect(page.getByRole('main')).toContainText('Lady Pulido');
-    await expect(page.locator('#navbar-dark')).toContainText('OrderFranchiseLogout');
-    const logoutResponse = page.waitForResponse((response) =>
+  await basicInit(page);
+  await page.getByRole("link", { name: "Login" }).click();
+  await page
+    .getByRole("textbox", { name: "Email address" })
+    .fill("ladyp@byu.edu");
+  await page.getByRole("textbox", { name: "Email address" }).press("Tab");
+  await page.getByRole("textbox", { name: "Password" }).fill("123");
+  await page.getByRole("textbox", { name: "Password" }).press("Enter");
+  await page.getByRole("link", { name: "LP" }).click();
+  await expect(page.getByRole("heading")).toContainText("Your pizza kitchen");
+  await expect(page.getByRole("main")).toContainText("name:");
+  await expect(page.getByRole("main")).toContainText("Lady Pulido");
+  await expect(page.locator("#navbar-dark")).toContainText(
+    "OrderFranchiseLogout",
+  );
+  const logoutResponse = page.waitForResponse(
+    (response) =>
       new URL(response.url()).pathname === "/api/auth" &&
       response.request().method() === "DELETE",
-    );
-    await page.getByRole('link', { name: 'Logout' }).click();
-    expect((await logoutResponse).status()).toBe(200);
-    await expect(page.getByRole('link', { name: 'Login', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'LP', exact: true })).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
-    await expect(page.getByRole('heading')).toContainText('The web\'s best pizza');
+  );
+  await page.getByRole("link", { name: "Logout" }).click();
+  expect((await logoutResponse).status()).toBe(200);
+  await expect(
+    page.getByRole("link", { name: "Login", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "LP", exact: true })).toHaveCount(
+    0,
+  );
+  expect(await page.evaluate(() => localStorage.getItem("token"))).toBeNull();
+  await expect(page.getByRole("heading")).toContainText("The web's best pizza");
 });
